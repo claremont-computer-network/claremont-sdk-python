@@ -178,13 +178,13 @@ print(tunnel.https_url)          # https://23-142-172-2.sslip.io
 ### HTTPS
 
 CWS terminates TLS on port 443 with an on-demand Let's Encrypt certificate.
-Every tunnel gets an automatic hostname (`<dashed-ip>.sslip.io`, e.g.
-`23-142-172-2.sslip.io`) that already resolves to its BYOIP address, so no DNS
-setup is needed for HTTPS:
+Every tunnel gets an automatic hostname
+(`23-142-172-2.claremontcomputer.net`), so HTTPS needs no per-tunnel DNS work —
+just the wildcard record described in the CWS docs:
 
 ```python
 tunnel = client.create_tunnel(remote_host="100.67.6.49", remote_port=8080)
-print(tunnel.https_url)   # https://23-142-172-2.sslip.io
+print(tunnel.https_url)   # https://23-142-172-2.claremontcomputer.net
 ```
 
 ### Custom domains
