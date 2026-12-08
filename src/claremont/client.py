@@ -91,9 +91,14 @@ class Tunnel:
     session_key: str | None = None
     public_port: int | None = None
     public_url: str | None = None
+    public_host: str | None = None
+    custom_domain: str | None = None
+    https_url: str | None = None
 
     @property
     def url(self) -> str:
+        if self.https_url:
+            return self.https_url
         if self.public_url:
             return self.public_url
         return f"https://{self.remote_host}:{self.remote_port}"
@@ -332,6 +337,7 @@ class Claremont:
         ipv4_address: str | None = None,
         metadata: dict[str, Any] | None = None,
         public_port: int | None = None,
+        custom_domain: str | None = None,
     ) -> Tunnel:
         """
         Create an encrypted SecureRelay tunnel.
@@ -351,6 +357,12 @@ class Claremont:
             Specific IPv4 address to bind on the relay.
         metadata : dict, optional
             Arbitrary key-value pairs attached to the tunnel.
+        public_port : int, optional
+            Public TCP port exposed by CWS (defaults to 80).
+        custom_domain : str, optional
+            Your own domain name (e.g. ``app.example.com``). Point a CNAME or
+            A record at the tunnel's ``ipv4_address`` before using it, then CWS
+            obtains a TLS certificate on demand.
 
         Returns
         -------
@@ -369,6 +381,8 @@ class Claremont:
             payload["ipv4_address"] = ipv4_address
         if public_port is not None:
             payload["public_port"] = public_port
+        if custom_domain:
+            payload["custom_domain"] = custom_domain
 
         result = self._request("POST", f"{self.relay_url}/api/tunnels", data=payload)
         resolved_ipv4 = (
@@ -388,6 +402,9 @@ class Claremont:
             session_key=self._extract_session_key(result),
             public_port=result.get("public_port") if isinstance(result, dict) else None,
             public_url=result.get("public_url") if isinstance(result, dict) else None,
+            public_host=result.get("public_host") if isinstance(result, dict) else None,
+            custom_domain=result.get("custom_domain") if isinstance(result, dict) else None,
+            https_url=result.get("https_url") if isinstance(result, dict) else None,
         )
         self._active_tunnel_id = tunnel.tunnel_id or None
         return tunnel
@@ -409,6 +426,9 @@ class Claremont:
                 session_key=self._extract_session_key(t),
                 public_port=t.get("public_port"),
                 public_url=t.get("public_url"),
+                public_host=t.get("public_host"),
+                custom_domain=t.get("custom_domain"),
+                https_url=t.get("https_url"),
             )
             for t in result.get("tunnels", [])
         ]
@@ -436,6 +456,41 @@ class Claremont:
             session_key=self._extract_session_key(result),
             public_port=result.get("public_port"),
             public_url=result.get("public_url"),
+            public_host=result.get("public_host"),
+            custom_domain=result.get("custom_domain"),
+            https_url=result.get("https_url"),
+        )
+
+    def update_tunnel(
+        self, tunnel_id: str | None = None, *, custom_domain: str | None = None
+    ) -> Tunnel:
+        """Attach or clear a custom domain on an existing tunnel.
+
+        Point the domain at the tunnel's ``ipv4_address`` with a CNAME or A
+        record first.  Pass ``None`` or an empty string to remove it.
+        """
+        self._require_credentials()
+        resolved = self._resolve_tunnel_id(tunnel_id)
+        result = self._request(
+            "PATCH",
+            f"{self.relay_url}/api/tunnels/{resolved}",
+            data={"custom_domain": custom_domain or ""},
+        )
+        return Tunnel(
+            tunnel_id=result.get("id") or result.get("tunnel_id", resolved),
+            local_port=result.get("local_port", 0),
+            remote_host=result.get("remote_host", ""),
+            remote_port=result.get("remote_port", 0),
+            status=result.get("status", ""),
+            created_at=result.get("created_at", ""),
+            ipv4_address=result.get("ipv4_address"),
+            metadata=result.get("metadata") or {},
+            session_key=self._extract_session_key(result),
+            public_port=result.get("public_port"),
+            public_url=result.get("public_url"),
+            public_host=result.get("public_host"),
+            custom_domain=result.get("custom_domain"),
+            https_url=result.get("https_url"),
         )
 
     def connect_tunnel(

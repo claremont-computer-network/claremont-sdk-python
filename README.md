@@ -170,7 +170,52 @@ tunnel = client.create_tunnel(
 )
 print(tunnel.ipv4_address)       # e.g. 23.142.172.2
 print(tunnel.public_url)         # http://23.142.172.2
+print(tunnel.https_url)          # https://23-142-172-2.sslip.io
 ```
+
+`tunnel.url` prefers the HTTPS URL when one is available.
+
+### HTTPS
+
+CWS terminates TLS on port 443 with an on-demand Let's Encrypt certificate.
+Every tunnel gets an automatic hostname (`<dashed-ip>.sslip.io`, e.g.
+`23-142-172-2.sslip.io`) that already resolves to its BYOIP address, so no DNS
+setup is needed for HTTPS:
+
+```python
+tunnel = client.create_tunnel(remote_host="100.67.6.49", remote_port=8080)
+print(tunnel.https_url)   # https://23-142-172-2.sslip.io
+```
+
+### Custom domains
+
+Point your domain at the tunnel's BYOIP address with a `CNAME` or `A` record,
+then attach it:
+
+```python
+tunnel = client.create_tunnel(
+    remote_host="100.67.6.49",
+    remote_port=8080,
+    custom_domain="app.example.com",
+)
+print(tunnel.https_url)   # https://app.example.com
+
+# Attach or change it later.
+client.update_tunnel(tunnel.tunnel_id, custom_domain="www.example.com")
+
+# Remove it.
+client.update_tunnel(tunnel.tunnel_id, custom_domain=None)
+```
+
+```bash
+claremont tunnel create --remote-host 100.67.6.49 --remote-port 8080 \
+    --domain app.example.com
+claremont tunnel domain tun_123 www.example.com
+claremont tunnel domain tun_123        # clear
+```
+
+CWS checks the domain belongs to an active tunnel before issuing a certificate,
+and routes requests to the right tunnel by `Host` header.
 
 Available CCN ranges:
 

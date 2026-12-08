@@ -69,10 +69,14 @@ def tunnel_command(args):
             protocol=args.protocol,
             ipv4_address=args.ipv4,
             public_port=args.public_port,
+            custom_domain=args.domain,
         )
         print(json.dumps(tunnel.__dict__, indent=2, default=str))
     elif args.tunnel_command == "list":
         print(json.dumps([t.__dict__ for t in client.list_tunnels()], indent=2, default=str))
+    elif args.tunnel_command == "domain":
+        tunnel = client.update_tunnel(args.tunnel_id, custom_domain=args.domain)
+        print(json.dumps(tunnel.__dict__, indent=2, default=str))
     elif args.tunnel_command == "close":
         print(json.dumps(client.close_tunnel(args.tunnel_id), indent=2))
     elif args.tunnel_command == "send":
@@ -124,10 +128,22 @@ def main():
     create_parser.add_argument(
         "--public-port", type=int, help="Public TCP port to expose the tunnel on"
     )
+    create_parser.add_argument(
+        "--domain", help="Custom domain to serve the tunnel on (e.g. app.example.com)"
+    )
     create_parser.set_defaults(func=tunnel_command)
 
     list_parser = tunnel_sub.add_parser("list", help="List tunnels")
     list_parser.set_defaults(func=tunnel_command)
+
+    domain_parser = tunnel_sub.add_parser(
+        "domain", help="Attach or clear a custom domain on a tunnel"
+    )
+    domain_parser.add_argument("tunnel_id")
+    domain_parser.add_argument(
+        "domain", nargs="?", default="", help="Domain to attach (omit to clear)"
+    )
+    domain_parser.set_defaults(func=tunnel_command)
 
     close_parser = tunnel_sub.add_parser("close", help="Close a tunnel")
     close_parser.add_argument("tunnel_id")

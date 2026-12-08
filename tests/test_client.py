@@ -187,3 +187,57 @@ def test_byoip_rejects_outside_ccn_networks():
         assert "outside" in str(exc)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_create_tunnel_custom_domain_and_https(monkeypatch):
+    client = Claremont(api_key="cws_key")
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        return {
+            "tunnel_id": "tun_domain",
+            "ipv4_address": "23.142.172.2",
+            "public_host": "23-142-172-2.sslip.io",
+            "custom_domain": "app.example.com",
+            "https_url": "https://app.example.com",
+        }
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    tunnel = client.create_tunnel(
+        remote_host="100.67.6.49",
+        remote_port=8090,
+        custom_domain="app.example.com",
+    )
+
+    assert calls[0][2]["data"]["custom_domain"] == "app.example.com"
+    assert tunnel.public_host == "23-142-172-2.sslip.io"
+    assert tunnel.custom_domain == "app.example.com"
+    assert tunnel.https_url == "https://app.example.com"
+    assert tunnel.url == "https://app.example.com"
+
+
+def test_update_tunnel_sets_and_clears_domain(monkeypatch):
+    client = Claremont(api_key="cws_key")
+    client._active_tunnel_id = "tun_domain"
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        domain = kwargs["data"]["custom_domain"] or None
+        return {
+            "tunnel_id": "tun_domain",
+            "custom_domain": domain,
+            "https_url": f"https://{domain}" if domain else None,
+        }
+
+    monkeypatch.setattr(client, "_request", fake_request)
+
+    attached = client.update_tunnel(custom_domain="app.example.com")
+    assert calls[0][0] == "PATCH"
+    assert attached.custom_domain == "app.example.com"
+    assert attached.https_url == "https://app.example.com"
+
+    cleared = client.update_tunnel()
+    assert calls[1][2]["data"]["custom_domain"] == ""
+    assert cleared.custom_domain is None
