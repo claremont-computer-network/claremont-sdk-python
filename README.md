@@ -5,168 +5,96 @@ A minimal Python SDK for the Claremont Computer Network API.
 [![CI](https://github.com/claremont-computer-network/claremont-sdk-python/actions/workflows/ci.yml/badge.svg)](https://github.com/claremont-computer-network/claremont-sdk-python/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/claremont)](https://pypi.org/project/claremont/)
 
-Full CWS documentation: <https://claremontcomputer.net/docs>
+Full guide: [Hosting a tunnel with `claremont`](https://github.com/claremont-computer-network/claremont-sdk-python/blob/main/docs/tunnels.md)
 
-## Installation
+## Install
 
 ```bash
 pip install claremont
 ```
 
-## Authentication
+## Authenticate
 
-CWS API requests require explicit credentials. A passwordless browser session
-is **not** API authentication.
-
-- `Authorization: Bearer <JWT>` — API-issued JWT from `POST /api/auth/login`
-  with a verified email and password, or a JWT passed directly to the SDK.
-- `X-Api-Key: <key>` — API key created in the CWS dashboard.
-
-Registration uses an email address and a LinkedIn profile URL. Registration
-does not accept file uploads.
-
-## Python usage
-
-Use an API key:
+Create an API key in the dashboard, then:
 
 ```python
 from claremont import Claremont
 
 client = Claremont(api_key="cws_...")
-client.authenticate()
-print(client.list_downloads())
 ```
 
-Use a Bearer JWT:
+Or use an email and password:
 
-```python
-from claremont import Claremont
-
-client = Claremont(bearer_token="eyJ...")
-print(client.list_downloads())
+```bash
+export CLAREMONT_EMAIL="user@example.com"
+export CLAREMONT_PASSWORD="password123"
 ```
 
-Exchange an email and password for an API JWT:
-
 ```python
-from claremont import Claremont
-
 client = Claremont(email="user@example.com", password="password123")
 client.authenticate()
 ```
 
-Registration is web-only. Use <https://claremontcomputer.net/login/register>; the SDK intentionally has no registration method.
+## Expose a local service
 
-## CLI usage
+Start whatever you want to serve, bound to `0.0.0.0`, then create a tunnel to
+it:
 
 ```bash
-# Authenticate with an API key
-claremont login --api-key cws_...
-
-# Authenticate with a Bearer JWT
-claremont login --token eyJ...
-
-# Exchange email/password for an API JWT
-claremont login user@example.com --password password123
-
-# Clear local credentials
-claremont logout
-
-# Show version
-claremont -v
+python3 -m http.server 8080 --bind 0.0.0.0
 ```
 
-## Configuration
-
 ```python
-client = Claremont(
-    api_key="cws_...",
-    relay_url="https://api.claremontcomputer.net",
-    timeout=30.0,
+tunnel = client.create_tunnel(
+    remote_host="your-host.example.com",  # address the relay connects to
+    remote_port=8080,
 )
+
+print(tunnel.public_url)  # http://<public-ip>
+print(tunnel.https_url)   # https://<hostname>.claremontcomputer.net
 ```
 
-Environment variables:
+Open `tunnel.https_url`. Certificates are issued and renewed automatically; no
+DNS or TLS setup is needed. `tunnel.url` returns the HTTPS URL when available.
 
-```bash
-export CLAREMONT_API_KEY="cws_..."
-export CLAREMONT_TOKEN="eyJ..."
-export CLAREMONT_EMAIL="user@example.com"
-export CLAREMONT_PASSWORD="password123"
-export CLAREMONT_RELAY_URL="https://api.claremontcomputer.net"
-```
+`remote_host` must be reachable from the relay, not from your own machine. If
+the service runs on your laptop, use a public IP or VPN address — not
+`localhost`.
 
-## API reference
+## Use your own domain
 
-### `Claremont(...)`
-
-- `email` — used with `password` to obtain an API JWT.
-- `password` — used only for explicit API login.
-- `api_key` — sent as `X-Api-Key`.
-- `bearer_token` — sent as `Authorization: Bearer <token>`.
-- `relay_url` — defaults to `https://api.claremontcomputer.net`.
-- `timeout` / `retries` — request behavior.
-
-### Core methods
-
-- `authenticate()` — validates explicit credentials.
-- `login(password)` — exchanges email/password for an API JWT.
-- `logout()` — invalidates a Bearer token and clears local credentials.
-- `list_downloads()` / `download_file(filename)` / `upload_file(file_path)`.
-- `create_tunnel(...)` / `list_tunnels()` / `close_tunnel(...)`.
-- `get_secret(name)` / `list_secrets()`.
-
-### Admin methods
-
-Admin methods require an admin role and `ADMIN_ENABLED=true` on CWS.
+Point DNS at the tunnel (a `CNAME` to `tunnel.public_host` or an `A` record to
+`tunnel.ipv4_address`), then attach it:
 
 ```python
-client.list_users()
-client.create_user("new@example.com", "password123")
-client.delete_user(user_id)
-client.list_api_keys()
-client.create_api_key("my-key")
-client.list_telemetry()
-client.admin_get_chats("user@example.com")
+tunnel = client.update_tunnel(tunnel.tunnel_id, custom_domain="app.example.com")
+print(tunnel.https_url)  # https://app.example.com
 ```
 
-## JWT verification
+Pass `custom_domain="app.example.com"` to `create_tunnel` to do both at once.
+Keep the DNS record unproxied so the certificate can be issued.
 
-Third-party services can verify JWTs using the public JWKS endpoint:
+## CLI
 
 ```bash
-curl https://api.claremontcomputer.net/.well-known/jwks.json
+claremont login --api-key cws_...
+claremont tunnel create --remote-host your-host.example.com --remote-port 8080
+claremont tunnel list
+claremont tunnel close tun_123
 ```
 
-The SDK does not verify JWTs locally; it passes them to CWS as Bearer tokens.
+## Manage tunnels
 
-## Development and releases
-
-Install development dependencies and run tests:
-
-```bash
-pip install -e '.[dev]'
-pytest
-python -m build
+```python
+client.list_tunnels()                    # all tunnels
+client.get_tunnel(tunnel.tunnel_id)      # one tunnel + stats
+client.close_tunnel(tunnel.tunnel_id)    # stop exposing it
 ```
 
-Releases are tag-driven:
+## More
 
-1. Update `version` in `pyproject.toml` and `__version__` in `src/claremont/client.py`.
-2. Merge the change to `main`.
-3. Push a matching tag, for example `git tag v0.3.0 && git push origin v0.3.0`.
-4. CI must pass before `.github/workflows/release.yml` creates a GitHub Release
-   and publishes to PyPI via Trusted Publishing.
-
-Configure PyPI Trusted Publishing once with these values:
-
-- Owner: `claremont-computer-network`
-- Repository: `claremont-sdk-python`
-- Workflow: `release.yml`
-- Environment: `pypi`
-
-GitHub Packages does not provide a native Python/PyPI registry; PyPI is the
-canonical package registry and GitHub Releases hold the built artifacts.
+- Full walkthrough, custom domains, and troubleshooting: [`docs/tunnels.md`](https://github.com/claremont-computer-network/claremont-sdk-python/blob/main/docs/tunnels.md)
+- API documentation: <https://claremontcomputer.net/docs>
 
 ## License
 
