@@ -325,7 +325,7 @@ class Claremont:
 
     def create_tunnel(
         self,
-        local_port: int,
+        local_port: int = 0,
         remote_host: str = "localhost",
         remote_port: int = 80,
         protocol: str = "tcp",
@@ -339,7 +339,8 @@ class Claremont:
         Parameters
         ----------
         local_port : int
-            Local port to bind.
+            Local port label. Not needed for public tunnels, which are reached
+            through the allocated ``public_url``.
         remote_host : str
             Hostname or IP reachable from the relay node.
         remote_port : int
