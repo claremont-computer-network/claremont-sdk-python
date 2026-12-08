@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 
@@ -48,6 +49,43 @@ def logout(args):
     sys.exit(0)
 
 
+def _api_client(args):
+    return Claremont(
+        email=os.environ.get("CLAREMONT_EMAIL"),
+        password=os.environ.get("CLAREMONT_PASSWORD"),
+        api_key=os.environ.get("CLAREMONT_API_KEY"),
+        bearer_token=os.environ.get("CLAREMONT_TOKEN"),
+        relay_url=args.url,
+    )
+
+
+def tunnel_command(args):
+    client = _api_client(args)
+    if args.tunnel_command == "create":
+        tunnel = client.create_tunnel(
+            local_port=args.local_port,
+            remote_host=args.remote_host,
+            remote_port=args.remote_port,
+            protocol=args.protocol,
+            ipv4_address=args.ipv4,
+            public_port=args.public_port,
+        )
+        print(json.dumps(tunnel.__dict__, indent=2, default=str))
+    elif args.tunnel_command == "list":
+        print(json.dumps([t.__dict__ for t in client.list_tunnels()], indent=2, default=str))
+    elif args.tunnel_command == "close":
+        print(json.dumps(client.close_tunnel(args.tunnel_id), indent=2))
+    elif args.tunnel_command == "send":
+        reply = client.send_tunnel_data(args.text.encode(), args.tunnel_id)
+        print(reply.decode(errors="replace"))
+    else:
+        raise SystemExit("tunnel command required")
+
+
+def status_command(args):
+    print(json.dumps(_api_client(args).relay_status(), indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(prog="claremont")
     parser.add_argument("-v", "--version", action="store_true", help="Show version")
@@ -70,6 +108,35 @@ def main():
     logout_parser.add_argument("-t", "--token", help="Bearer token to invalidate")
     logout_parser.add_argument("--api-key", help="API key to clear")
     logout_parser.set_defaults(func=logout)
+
+    status_parser = subparsers.add_parser("status", help="Show SecureRelay status")
+    status_parser.set_defaults(func=status_command)
+
+    tunnel_parser = subparsers.add_parser("tunnel", help="Manage SecureRelay tunnels")
+    tunnel_sub = tunnel_parser.add_subparsers(dest="tunnel_command")
+
+    create_parser = tunnel_sub.add_parser("create", help="Create a tunnel")
+    create_parser.add_argument("--local-port", type=int, default=8080)
+    create_parser.add_argument("--remote-host", default="localhost")
+    create_parser.add_argument("--remote-port", type=int, default=80)
+    create_parser.add_argument("--protocol", choices=["tcp", "udp"], default="tcp")
+    create_parser.add_argument("--ipv4", help="BYOIP IPv4 address to bind")
+    create_parser.add_argument(
+        "--public-port", type=int, help="Public TCP port to expose the tunnel on"
+    )
+    create_parser.set_defaults(func=tunnel_command)
+
+    list_parser = tunnel_sub.add_parser("list", help="List tunnels")
+    list_parser.set_defaults(func=tunnel_command)
+
+    close_parser = tunnel_sub.add_parser("close", help="Close a tunnel")
+    close_parser.add_argument("tunnel_id")
+    close_parser.set_defaults(func=tunnel_command)
+
+    send_parser = tunnel_sub.add_parser("send", help="Send text through a tunnel")
+    send_parser.add_argument("tunnel_id")
+    send_parser.add_argument("text")
+    send_parser.set_defaults(func=tunnel_command)
 
     args = parser.parse_args()
 

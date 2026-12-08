@@ -72,6 +72,13 @@ claremont login user@example.com --password password123
 # Clear local credentials
 claremont logout
 
+# SecureRelay status and tunnels
+claremont status
+claremont tunnel create --local-port 8080 --remote-host example.com --remote-port 80
+claremont tunnel list
+claremont tunnel send tun_123 "hello"
+claremont tunnel close tun_123
+
 # Show version
 claremont -v
 ```
@@ -115,6 +122,71 @@ export CLAREMONT_RELAY_URL="https://api.claremontcomputer.net"
 - `list_downloads()` / `download_file(filename)` / `upload_file(file_path)`.
 - `create_tunnel(...)` / `list_tunnels()` / `close_tunnel(...)`.
 - `get_secret(name)` / `list_secrets()`.
+
+### SecureRelay tunnels
+
+CWS now runs the SecureRelay control plane server-side. The SDK is a thin
+client: tunnel creation, IP allocation, forwarding, and cryptography stay on
+the server.
+
+```python
+from claremont import Claremont
+
+client = Claremont(api_key="cws_...")
+
+tunnel = client.create_tunnel(
+    local_port=8080,
+    remote_host="example.com",
+    remote_port=80,
+    protocol="tcp",
+)
+print(tunnel.tunnel_id, tunnel.ipv4_address)
+
+# Forward bytes through the tunnel and read the reply.
+reply = client.send_tunnel_data(b"GET / HTTP/1.0\r\n\r\n")
+print(reply.decode(errors="replace"))
+
+# Optional: open the forwarding socket up front.
+client.connect_tunnel(tunnel.tunnel_id)
+
+# List / inspect / close.
+for item in client.list_tunnels():
+    print(item.tunnel_id, item.status)
+
+print(client.get_tunnel(tunnel.tunnel_id))
+print(client.relay_status())
+client.close_tunnel(tunnel.tunnel_id)
+```
+
+Expose a tunnel on a public TCP port. Each tunnel gets its own Claremont
+Computer Network BYOIP address, so `public_port` can stay `80` for every
+tunnel:
+
+```python
+tunnel = client.create_tunnel(
+    remote_host="100.67.6.49",   # host reachable from CWS
+    remote_port=8088,            # local web server on that host
+    public_port=80,              # port exposed by CWS (default)
+)
+print(tunnel.ipv4_address)       # e.g. 23.142.172.2
+print(tunnel.public_url)         # http://23.142.172.2
+```
+
+Available CCN ranges:
+
+- `23.142.172.0/24` (NET-23-142-172-0-1)
+- `143.203.16.0/22` (NET-143-203-16-0-1)
+
+BYOIP helpers:
+
+```python
+client.list_byoip_ranges()
+client.get_available_ipv4s(limit=5)
+client.configure_byoip("23.142.172.42", domain="edge.example.com")
+client.configure_exit_node(True)
+client.configure_subnet_router("10.50.0.0/24", "lab")
+```
+
 
 ### Admin methods
 
